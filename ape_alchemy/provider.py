@@ -253,6 +253,13 @@ class Alchemy(Web3Provider, UpstreamProvider):
             and isinstance(message, dict)
             and "message" in message
         ):
+            if (
+                message.get("code") == 3
+                or "execution reverted" in str(message.get("message", ""))
+                or (isinstance(message.get("data"), str) and message["data"].startswith("0x"))
+            ):
+                return super().get_virtual_machine_error(exception, **kwargs)
+
             # Is some other VM error, like gas related
             return VirtualMachineError(message["message"], txn=txn)
 
@@ -262,14 +269,26 @@ class Alchemy(Web3Provider, UpstreamProvider):
         # If get here, we have detected a contract logic related revert.
         message_prefix = "execution reverted"
         if message.startswith(message_prefix):
-            message = message.replace(message_prefix, "")
+            stripped = message.replace(message_prefix, "")
 
-            if ":" in message:
+            if ":" in stripped:
                 # Was given a revert message
-                message = message.split(":")[-1].strip()
-                return ContractLogicError(revert_message=message, txn=txn)
+                stripped = stripped.split(":")[-1].strip()
+                return self.compiler_manager.enrich_error(
+                    ContractLogicError(revert_message=stripped, txn=txn)
+                )
+            if (
+                isinstance(exception, Web3ContractLogicError)
+                and len(args) == 2
+                and isinstance(args[1], str)
+                and args[1] != "no data"
+            ):
+                return super().get_virtual_machine_error(exception, **kwargs)
             # No revert message
             return ContractLogicError(txn=txn)
+
+        if isinstance(exception, Web3ContractLogicError):
+            return super().get_virtual_machine_error(exception, **kwargs)
 
         return VirtualMachineError(message=message, txn=txn)
 
