@@ -5,7 +5,10 @@ from ape.exceptions import ContractLogicError
 from ape.types import LogFilter
 from hexbytes import HexBytes
 from requests import HTTPError
-from web3.exceptions import ContractLogicError as Web3ContractLogicError
+from web3.exceptions import (
+    ContractCustomError,
+    ContractLogicError as Web3ContractLogicError,
+)
 
 TXN_HASH = "0x3cef4aaa52b97b6b61aa32b3afcecb0d14f7862ca80fdc76504c37a9374645c4"
 
@@ -146,6 +149,15 @@ def test_estimate_gas_would_revert_no_message(token, alchemy_provider, mock_web3
     alchemy_provider._web3 = mock_web3
 
     with pytest.raises(ContractLogicError, match="Transaction failed."):
+        alchemy_provider.estimate_gas_cost(transaction)
+
+
+def test_estimate_gas_would_revert_custom_error(token, alchemy_provider, mock_web3, transaction):
+    selector = "0x30cd7471"
+    mock_web3.eth.estimate_gas.side_effect = ContractCustomError(selector, data=selector)
+    alchemy_provider._web3 = mock_web3
+
+    with pytest.raises(ContractLogicError, match=selector):
         alchemy_provider.estimate_gas_cost(transaction)
 
 
