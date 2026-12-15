@@ -1,3 +1,5 @@
+import ast
+import json
 import os
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Optional
@@ -246,22 +248,70 @@ class Alchemy(Web3Provider, UpstreamProvider):
         if not hasattr(exception, "args") or not len(exception.args):
             return VirtualMachineError(base_err=exception, txn=txn)
 
+        def _is_hex_revert_data(value: Any) -> bool:
+            return (
+                isinstance(value, str)
+                and len(value) >= 10
+                and value.startswith("0x")
+                and all(c in "0123456789abcdefABCDEF" for c in value[2:])
+            )
+
         args = exception.args
         message = args[0]
+        if (
+            not isinstance(exception, Web3ContractLogicError)
+            and isinstance(message, str)
+            and message.lstrip().startswith("{")
+        ):
+            parsed: Any = None
+            try:
+                parsed = json.loads(message)
+            except Exception:
+                try:
+                    parsed = ast.literal_eval(message)
+                except Exception:
+                    parsed = None
+            if isinstance(parsed, dict):
+                message = parsed
+
         if (
             not isinstance(exception, Web3ContractLogicError)
             and isinstance(message, dict)
             and "message" in message
         ):
-            if (
-                message.get("code") == 3
-                or "execution reverted" in str(message.get("message", ""))
-                or (isinstance(message.get("data"), str) and message["data"].startswith("0x"))
-            ):
+            err_msg = str(message.get("message", ""))
+            err_msg_low = err_msg.lower()
+            rpc_data = message.get("data")
+            has_hex_data = _is_hex_revert_data(rpc_data)
+            is_explicit_revert = message.get("code") == 3 or "execution reverted" in err_msg_low
+            is_non_revert_vm = any(
+                k in err_msg_low
+                for k in (
+                    "out of gas",
+                    "intrinsic gas too low",
+                    "insufficient funds",
+                    "nonce too low",
+                    "gas required exceeds",
+                )
+            )
+            if is_explicit_revert or (has_hex_data and not is_non_revert_vm):
+                if has_hex_data and ":" not in err_msg:
+                    return self.compiler_manager.enrich_error(
+                        ContractLogicError(base_err=exception, revert_message=rpc_data, txn=txn)
+                    )
+                if "execution reverted" in err_msg_low and ":" in err_msg:
+                    reason = err_msg.split(":", 1)[1].strip()
+                    if reason:
+                        return self.compiler_manager.enrich_error(
+                            ContractLogicError(base_err=exception, revert_message=reason, txn=txn)
+                        )
                 return super().get_virtual_machine_error(exception, **kwargs)
 
-            # Is some other VM error, like gas related
-            return VirtualMachineError(message["message"], txn=txn)
+            if "out of gas" in err_msg_low or "intrinsic gas too low" in err_msg_low:
+                return super().get_virtual_machine_error(exception, **kwargs)
+
+            # Is some other VM error, like gas or funds related
+            return VirtualMachineError(err_msg, txn=txn)
 
         if not isinstance(message, str):
             return VirtualMachineError(base_err=exception, txn=txn)
@@ -269,25 +319,34 @@ class Alchemy(Web3Provider, UpstreamProvider):
         # If get here, we have detected a contract logic related revert.
         message_prefix = "execution reverted"
         if message.startswith(message_prefix):
-            stripped = message.replace(message_prefix, "")
+            stripped = message[len(message_prefix) :]
 
             if ":" in stripped:
                 # Was given a revert message
-                stripped = stripped.split(":")[-1].strip()
-                return self.compiler_manager.enrich_error(
-                    ContractLogicError(revert_message=stripped, txn=txn)
-                )
+                reason = stripped.split(":", 1)[1].strip()
+                if reason:
+                    return self.compiler_manager.enrich_error(
+                        ContractLogicError(revert_message=reason, txn=txn)
+                    )
             if (
                 isinstance(exception, Web3ContractLogicError)
-                and len(args) == 2
-                and isinstance(args[1], str)
-                and args[1] != "no data"
+                and len(args) >= 2
+                and _is_hex_revert_data(args[1])
             ):
-                return super().get_virtual_machine_error(exception, **kwargs)
+                return self.compiler_manager.enrich_error(
+                    ContractLogicError(base_err=exception, revert_message=args[1], txn=txn)
+                )
             # No revert message
             return ContractLogicError(txn=txn)
 
         if isinstance(exception, Web3ContractLogicError):
+            revert_hex = args[1] if len(args) >= 2 and _is_hex_revert_data(args[1]) else None
+            if revert_hex is None and _is_hex_revert_data(message):
+                revert_hex = message
+            if revert_hex is not None:
+                return self.compiler_manager.enrich_error(
+                    ContractLogicError(base_err=exception, revert_message=revert_hex, txn=txn)
+                )
             return super().get_virtual_machine_error(exception, **kwargs)
 
         return VirtualMachineError(message=message, txn=txn)

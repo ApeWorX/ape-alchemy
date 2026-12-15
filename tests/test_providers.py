@@ -1,13 +1,16 @@
+import json
 import re
 
 import pytest
-from ape.exceptions import ContractLogicError
+from ape.exceptions import ContractLogicError, CustomError, OutOfGasError, VirtualMachineError
 from ape.types import LogFilter
+from ethpm_types.abi import ErrorABI
 from hexbytes import HexBytes
 from requests import HTTPError
 from web3.exceptions import (
     ContractCustomError,
     ContractLogicError as Web3ContractLogicError,
+    Web3RPCError,
 )
 
 TXN_HASH = "0x3cef4aaa52b97b6b61aa32b3afcecb0d14f7862ca80fdc76504c37a9374645c4"
@@ -159,6 +162,57 @@ def test_estimate_gas_would_revert_custom_error(token, alchemy_provider, mock_we
 
     with pytest.raises(ContractLogicError, match=selector):
         alchemy_provider.estimate_gas_cost(transaction)
+
+
+@pytest.mark.parametrize("payload_kind", ["custom_error", "logic_error", "dict", "json", "repr"])
+def test_get_virtual_machine_error_enriches_custom_error_payloads(
+    mocker, token, alchemy_provider, transaction, payload_kind
+):
+    hex_data = "0x30cd7471" + "00" * 32
+    abi = ErrorABI.model_validate(
+        {"type": "error", "name": "OwnableUnauthorizedAccount", "inputs": []}
+    )
+    decoded_err = CustomError(abi, inputs={"account": "0x" + "11" * 20}, txn=transaction)
+    enrich_spy = mocker.patch.object(
+        alchemy_provider.compiler_manager, "enrich_error", return_value=decoded_err
+    )
+    rpc_dict = {"code": 3, "message": "execution reverted", "data": hex_data}
+    exc_map = {
+        "custom_error": ContractCustomError(hex_data, data=hex_data),
+        "logic_error": Web3ContractLogicError("execution reverted", data=hex_data),
+        "dict": Web3RPCError(rpc_dict),
+        "json": Web3RPCError(json.dumps(rpc_dict)),
+        "repr": Web3RPCError(repr(rpc_dict)),
+    }
+    actual = alchemy_provider.get_virtual_machine_error(exc_map[payload_kind], txn=transaction)
+    assert actual is decoded_err
+    passed_err = enrich_spy.call_args.args[0]
+    assert isinstance(passed_err, ContractLogicError)
+    assert passed_err.revert_message == hex_data
+
+
+def test_get_virtual_machine_error_preserves_colons_and_non_revert_errors(
+    token, alchemy_provider, transaction
+):
+    colon_err = alchemy_provider.get_virtual_machine_error(
+        Web3ContractLogicError("execution reverted: auth: limit"), txn=transaction
+    )
+    assert isinstance(colon_err, ContractLogicError)
+    assert colon_err.revert_message == "auth: limit"
+
+    oog = alchemy_provider.get_virtual_machine_error(
+        Web3RPCError({"code": -32_000, "message": "out of gas", "data": "0x12345678"}),
+        txn=transaction,
+    )
+    assert isinstance(oog, OutOfGasError)
+    assert not isinstance(oog, ContractLogicError)
+
+    insufficient = alchemy_provider.get_virtual_machine_error(
+        Web3RPCError({"code": -32_000, "message": "insufficient funds", "data": "0x12345678"}),
+        txn=transaction,
+    )
+    assert isinstance(insufficient, VirtualMachineError)
+    assert not isinstance(insufficient, ContractLogicError)
 
 
 def test_get_contract_logs(networks, alchemy_provider, mock_web3, block, log_filter):
