@@ -115,3 +115,20 @@ def test_get_receipt():
         if _is_transient(err):
             pytest.skip(str(err))
         raise
+
+
+def test_uri_caches_under_original_network_name_for_aliased_networks(mocker):
+    from ape_alchemy.provider import Alchemy
+
+    provider = object.__new__(Alchemy)
+    provider.network_uris = {}
+    mock_net = mocker.MagicMock()
+    mock_net.ecosystem.name = "sonic"
+    mock_net.name = "blaze"
+    mocker.patch.object(Alchemy, "network", new_callable=mocker.PropertyMock, return_value=mock_net)
+    mocker.patch.dict("os.environ", {"WEB3_ALCHEMY_API_KEY": "test-key"}, clear=True)
+
+    uri = provider.uri
+    assert uri == "https://sonic-testnet.g.alchemy.com/v2/test-key"
+    assert ("sonic", "blaze") in provider.network_uris
+    assert ("sonic", "testnet") not in provider.network_uris
