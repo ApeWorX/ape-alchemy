@@ -152,7 +152,7 @@ class Alchemy(Web3Provider, UpstreamProvider):
             uri = default_format.format(ecosystem_name, network_name, key)
 
         uri = f"https://{uri}"
-        self.network_uris[(ecosystem_name, network_name)] = uri
+        self.network_uris[(ecosystem_name, self.network.name)] = uri
         return uri
 
     @property
