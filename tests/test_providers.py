@@ -10,6 +10,7 @@ from requests import HTTPError
 from web3.exceptions import (
     ContractCustomError,
     ContractLogicError as Web3ContractLogicError,
+    ContractPanicError,
     Web3RPCError,
 )
 
@@ -213,6 +214,32 @@ def test_get_virtual_machine_error_preserves_colons_and_non_revert_errors(
     )
     assert isinstance(insufficient, VirtualMachineError)
     assert not isinstance(insufficient, ContractLogicError)
+
+
+def test_get_virtual_machine_error_forwards_kwargs_and_preserves_panic(
+    mocker, token, alchemy_provider
+):
+    contract_address = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    hex_data = "0x30cd7471" + "00" * 32
+    enrich_spy = mocker.spy(alchemy_provider.compiler_manager, "enrich_error")
+
+    err = alchemy_provider.get_virtual_machine_error(
+        Web3RPCError({"code": 3, "message": "execution reverted", "data": hex_data}),
+        contract_address=contract_address,
+    )
+    assert isinstance(err, ContractLogicError)
+    assert err.contract_address == contract_address
+    assert enrich_spy.call_count == 1
+
+    panic_msg = "Panic error 0x32: Array index is out of bounds."
+    panic_data = "0x4e487b71" + "00" * 31 + "32"
+    panic_err = alchemy_provider.get_virtual_machine_error(
+        ContractPanicError(panic_msg, data=panic_data),
+        contract_address=contract_address,
+    )
+    assert isinstance(panic_err, ContractLogicError)
+    assert panic_err.contract_address == contract_address
+    assert panic_err.revert_message == panic_msg
 
 
 def test_get_contract_logs(networks, alchemy_provider, mock_web3, block, log_filter):

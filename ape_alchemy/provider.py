@@ -244,9 +244,8 @@ class Alchemy(Web3Provider, UpstreamProvider):
         return AlchemyTransactionTrace(transaction_hash=transaction_hash, **kwargs)
 
     def get_virtual_machine_error(self, exception: Exception, **kwargs) -> VirtualMachineError:
-        txn = kwargs.get("txn")
         if not hasattr(exception, "args") or not len(exception.args):
-            return VirtualMachineError(base_err=exception, txn=txn)
+            return VirtualMachineError(base_err=exception, **kwargs)
 
         def _is_hex_revert_data(value: Any) -> bool:
             return (
@@ -297,13 +296,13 @@ class Alchemy(Web3Provider, UpstreamProvider):
             if is_explicit_revert or (has_hex_data and not is_non_revert_vm):
                 if has_hex_data and ":" not in err_msg:
                     return self.compiler_manager.enrich_error(
-                        ContractLogicError(base_err=exception, revert_message=rpc_data, txn=txn)
+                        ContractLogicError(base_err=exception, revert_message=rpc_data, **kwargs)
                     )
                 if "execution reverted" in err_msg_low and ":" in err_msg:
                     reason = err_msg.split(":", 1)[1].strip()
                     if reason:
                         return self.compiler_manager.enrich_error(
-                            ContractLogicError(base_err=exception, revert_message=reason, txn=txn)
+                            ContractLogicError(base_err=exception, revert_message=reason, **kwargs)
                         )
                 return super().get_virtual_machine_error(exception, **kwargs)
 
@@ -311,10 +310,10 @@ class Alchemy(Web3Provider, UpstreamProvider):
                 return super().get_virtual_machine_error(exception, **kwargs)
 
             # Is some other VM error, like gas or funds related
-            return VirtualMachineError(err_msg, txn=txn)
+            return VirtualMachineError(err_msg, **kwargs)
 
         if not isinstance(message, str):
-            return VirtualMachineError(base_err=exception, txn=txn)
+            return VirtualMachineError(base_err=exception, **kwargs)
 
         # If get here, we have detected a contract logic related revert.
         message_prefix = "execution reverted"
@@ -326,7 +325,7 @@ class Alchemy(Web3Provider, UpstreamProvider):
                 reason = stripped.split(":", 1)[1].strip()
                 if reason:
                     return self.compiler_manager.enrich_error(
-                        ContractLogicError(revert_message=reason, txn=txn)
+                        ContractLogicError(revert_message=reason, **kwargs)
                     )
             if (
                 isinstance(exception, Web3ContractLogicError)
@@ -334,22 +333,23 @@ class Alchemy(Web3Provider, UpstreamProvider):
                 and _is_hex_revert_data(args[1])
             ):
                 return self.compiler_manager.enrich_error(
-                    ContractLogicError(base_err=exception, revert_message=args[1], txn=txn)
+                    ContractLogicError(base_err=exception, revert_message=args[1], **kwargs)
                 )
             # No revert message
-            return ContractLogicError(txn=txn)
+            return ContractLogicError(**kwargs)
 
         if isinstance(exception, Web3ContractLogicError):
-            revert_hex = args[1] if len(args) >= 2 and _is_hex_revert_data(args[1]) else None
-            if revert_hex is None and _is_hex_revert_data(message):
-                revert_hex = message
-            if revert_hex is not None:
+            if _is_hex_revert_data(message):
                 return self.compiler_manager.enrich_error(
-                    ContractLogicError(base_err=exception, revert_message=revert_hex, txn=txn)
+                    ContractLogicError(base_err=exception, revert_message=message, **kwargs)
+                )
+            if not message and len(args) >= 2 and _is_hex_revert_data(args[1]):
+                return self.compiler_manager.enrich_error(
+                    ContractLogicError(base_err=exception, revert_message=args[1], **kwargs)
                 )
             return super().get_virtual_machine_error(exception, **kwargs)
 
-        return VirtualMachineError(message=message, txn=txn)
+        return VirtualMachineError(message=message, **kwargs)
 
     def create_access_list(
         self, transaction: TransactionAPI, block_id: Optional["BlockID"] = None
