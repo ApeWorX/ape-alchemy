@@ -10,9 +10,7 @@ The `ape-alchemy` plugin supports the following ecosystems:
 - Avalanche
 - Base
 - Berachain
-- Blast
 - BSC (including opBNB)
-- CrossFi
 - Ethereum
 - Fantom
 - Flow EVM
@@ -33,7 +31,6 @@ The `ape-alchemy` plugin supports the following ecosystems:
 - Unichain
 - XMTP
 - World-Chain
-- zetachain
 - ZkSync
 - Zora
 

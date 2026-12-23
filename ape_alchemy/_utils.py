@@ -26,19 +26,11 @@ NETWORKS = {
         "mainnet",
         "bepolia",
     ],
-    "blast": [
-        "mainnet",
-        "sepolia",
-    ],
     "bsc": [
         "mainnet",
         "testnet",
         "opbnb",
         "opbnb-testnet",
-    ],
-    "crossfi": [
-        "mainnet",
-        "testnet",
     ],
     "ethereum": [
         "mainnet",
@@ -102,10 +94,6 @@ NETWORKS = {
     "world-chain": [
         "mainnet",
         "sepolia",
-    ],
-    "zetachain": [
-        "mainnet",
-        "testnet",
     ],
     "zksync": [
         "mainnet",
