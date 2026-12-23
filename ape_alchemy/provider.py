@@ -134,7 +134,6 @@ class Alchemy(Web3Provider, UpstreamProvider):
             "flow-evm": "flow-{0}.g.alchemy.com/v2/{1}",
             "fraxtal": "frax-{0}.g.alchemy.com/v2/{1}",
             "optimism": "opt-{0}.g.alchemy.com/v2/{1}",
-            "polygon-zkevm": "polygonzkevm-{0}.g.alchemy.com/v2/{1}",
             "world-chain": "worldchain-{0}.g.alchemy.com/v2/{1}",
         }
 
@@ -170,14 +169,6 @@ class Alchemy(Web3Provider, UpstreamProvider):
 
         # NOTE: Overriding `Web3Provider.ws_uri` implementation
         return "ws" + self.uri[4:]  # Remove `http` in default URI w/ `ws`
-
-    @property
-    def priority_fee(self) -> int:
-        if self.network.ecosystem.name == "polygon-zkevm":
-            # The error is only 400 with no info otherwise.
-            raise APINotImplementedError()
-
-        return super().priority_fee
 
     @property
     def connection_str(self) -> str:
@@ -272,15 +263,6 @@ class Alchemy(Web3Provider, UpstreamProvider):
             return ContractLogicError(txn=txn)
 
         return VirtualMachineError(message=message, txn=txn)
-
-    def create_access_list(
-        self, transaction: TransactionAPI, block_id: Optional["BlockID"] = None
-    ) -> list["AccessList"]:
-        if self.network.ecosystem.name == "polygon-zkevm":
-            # The error is only 400 with no info otherwise.
-            raise APINotImplementedError()
-
-        return super().create_access_list(transaction, block_id=block_id)
 
     @staticmethod
     def _response_checker(err: Exception) -> bool:
