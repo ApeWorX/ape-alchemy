@@ -52,7 +52,6 @@ NETWORKS_SUPPORTING_WEBSOCKETS = {
     "base": "*",
     "bsc": ("mainnet", "testnet"),
     "berachain": "*",
-    "blast": "*",
     "ethereum": "*",
     "gnosis": "*",
     "lens": "*",
